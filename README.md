@@ -65,6 +65,14 @@ After migrations, run `pnpm db:seed`. It loads `apps/api/.env` and inserts one d
 
 Example seeded event ID: `00000004-0000-4000-8000-000000000001`.
 
+## Interactive API documentation
+
+With the API running, open <http://127.0.0.1:3001/docs> for Swagger UI. Expand an operation to inspect parameters, validation constraints, response schemas and status codes. Use **Try it out**, enter parameters or a JSON body, then **Execute** to send a request to the running API. Event queries require a migrated database; run the development seed for sample data.
+
+The OpenAPI JSON document is available at <http://127.0.0.1:3001/docs/json> for API clients and tooling. It is generated from the route schemas at startup. Both documentation endpoints work without a database connection. If you change the API port, use that port for these URLs too.
+
+Search documentation describes cursor pagination and filter rules. Booking creation is explicitly unimplemented: valid scaffold requests return **501**, and do not create bookings or reserve seats.
+
 ## Event API
 
 ### Event details
@@ -111,7 +119,7 @@ pnpm test
 pnpm build
 ```
 
-These checks do not need a running database. Unit tests exercise liveness, readiness success/failure/recovery, response privacy, pool cleanup, and configuration. Type checking generates Next.js route types, including on a fresh checkout. `pnpm format` formats files; `pnpm check` checks formatting, lint, and imports together.
+These checks do not need a running database. Unit tests also verify Swagger UI assets, generated OpenAPI coverage, request/response contracts and booking scaffold behavior without PostgreSQL. Unit tests exercise liveness, readiness success/failure/recovery, response privacy, pool cleanup, and configuration. Type checking generates Next.js route types, including on a fresh checkout. `pnpm format` formats files; `pnpm check` checks formatting, lint, and imports together.
 
 Integration tests require an explicitly selected **dedicated, empty test database**. They apply tracked migrations and run the seed twice, then verify endpoint behavior, cursor pagination, date boundaries, validation, seed repeatability, and relational constraints. They never reset or truncate data, so use a fresh test database per run. From the root:
 

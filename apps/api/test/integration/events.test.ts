@@ -70,6 +70,49 @@ test("event details include venue, ordered performers and available priced seats
   );
 });
 
+test("documented response schemas preserve complete search and detail payloads", async () => {
+  const venue = {
+    id: seedId(2, 2),
+    name: "City Theatre",
+    address: "2 Main Street",
+    city: "Montevideo",
+    country: "UY",
+  };
+  const summary = {
+    id: seedId(4, 1),
+    name: "Opening Night",
+    startsAt: "2027-01-01T20:00:00.000Z",
+    venue,
+  };
+  assert.deepEqual(await search("keyword=Opening"), {
+    items: [summary],
+    nextCursor: null,
+  });
+  const response = await app.inject(`/events/${seedId(4, 1)}`);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json(), {
+    ...summary,
+    description: "Development concert with reserved seating.",
+    performers: [
+      { id: seedId(3, 3), name: "The Satellites", position: 0 },
+      { id: seedId(3, 2), name: "Aurora Guests", position: 1 },
+      { id: seedId(3, 1), name: "Aurora Ensemble", position: 2 },
+    ],
+    tickets: [3, 4, 1, 2].map((seat) => ({
+      id: seedId(5, 10 + seat),
+      section: seat <= 2 ? "Floor" : "Balcony",
+      row: "A",
+      seatNumber: String(seat),
+      price: seat <= 2 ? 7500 : 5000,
+      currency: "UYU",
+      availability: "available",
+    })),
+  });
+  const missing = await app.inject(`/events/${seedId(4, 99)}`);
+  assert.equal(missing.statusCode, 404);
+  assert.deepEqual(missing.json(), { message: "Event not found" });
+});
+
 test("missing events return 404 and invalid identifiers return 400", async () => {
   assert.equal((await app.inject(`/events/${seedId(4, 99)}`)).statusCode, 404);
   assert.equal((await app.inject("/events/not-a-uuid")).statusCode, 400);
