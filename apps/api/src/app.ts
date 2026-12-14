@@ -1,5 +1,6 @@
 import Fastify from "fastify";
 import type { Database } from "./db/client.js";
+import { registerEventRoutes } from "./events/routes.js";
 
 export function buildApp({
   database,
@@ -8,7 +9,10 @@ export function buildApp({
   database: Database;
   logger?: boolean;
 }) {
-  const app = Fastify({ logger });
+  const app = Fastify({
+    logger,
+    ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
+  });
   app.addHook("onClose", async () => database.close());
 
   app.get("/health/live", async () => ({ status: "ok" }));
@@ -21,5 +25,6 @@ export function buildApp({
       return reply.code(503).send({ status: "unavailable" });
     }
   });
+  registerEventRoutes(app, database.orm);
   return app;
 }

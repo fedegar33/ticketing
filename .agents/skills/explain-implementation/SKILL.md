@@ -37,22 +37,9 @@ Focus on understanding the implementation without unnecessary theoretical depth.
 
 ### Deep
 
-Start with a brief overview and propose an ordered list of learning topics.
+Start with a brief overview and an ordered list of topics. Cover one topic at a time, leaving room for questions between topics.
 
-Cover one topic at a time, allowing the user to ask questions before continuing.
-
-For each topic, explain:
-
-- The problem being solved.
-- The relevant engineering concepts.
-- How the actual implementation works.
-- Relevant files, functions, and execution paths.
-- Why this approach was chosen.
-- Alternative approaches and their tradeoffs.
-- Failure scenarios and scalability considerations, when relevant.
-- What the tests guarantee and what remains untested.
-
-Use diagrams, code snippets, and concrete examples when they improve understanding.
+Lead each topic with a concrete example. Trace it through the relevant code and explain the decision it illustrates. Include the most relevant tradeoff, failure case, or test when it helps explain the behavior. Expand on details when the user asks.
 
 At the end of the walkthrough, ask two interview-style questions related to the concepts covered.
 
@@ -64,11 +51,13 @@ Do not initiate an educational walkthrough unless the user explicitly requests o
 
 ## Teaching Guidelines
 
+- Follow the user's requested language. Otherwise, match their latest substantive message and adapt when they switch languages. In Spanish explanations, keep code identifiers and API names as written.
+- Keep both modes concise. Prefer one small example from the repo per main idea, such as a seed record, request and response, or two rows that show a boundary case. Use the example to carry the explanation and add a second only if it demonstrates different behavior.
+- For example, show how a page ending at `(20:00, B)` resumes with `(20:00, C)` when both events share a start time. Then link to the cursor predicate.
 - Adapt the explanation to the user's demonstrated knowledge.
 - Focus on transferable concepts rather than memorizing implementation details.
 - Explain why, not just what.
 - Reference actual file paths, functions, and relevant code.
-- Prefer concrete examples from the project over generic textbook examples.
 - Trace execution flows when explaining interactions between components.
 - Distinguish current implementation behavior from hypothetical improvements.
 - Discuss limitations honestly without suggesting unnecessary architectural complexity.
