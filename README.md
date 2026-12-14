@@ -1,6 +1,6 @@
 # Ticketing
 
-A minimal ticketing platform scaffold: a Fastify modular monolith and a Next.js starter. Business features will be added incrementally. There are no shared packages or business tables yet.
+A minimal ticketing platform scaffold: a Fastify modular monolith and a Next.js starter. Business features will be added incrementally. The API includes event discovery and reserved-seat inventory; booking creation is a validation-only scaffold.
 
 ## Requirements
 
@@ -17,6 +17,8 @@ cp .env.example .env
 cp apps/api/.env.example apps/api/.env
 pnpm install --frozen-lockfile
 pnpm db:up
+pnpm db:migrate
+pnpm db:seed
 pnpm dev
 ```
 
@@ -36,8 +38,8 @@ The API defaults to `HOST=127.0.0.1` and `PORT=3001`. Environment variables expo
 
 - `apps/api/src/app.ts`: Fastify app construction and health routes; no listening port opened during tests.
 - `apps/api/src/server.ts`: configuration, listening, signal handling, and shutdown.
-- `apps/api/src/db`: PostgreSQL pool, Drizzle connection, and future schema.
-- `apps/api/test`: deterministic health and configuration tests using Node's test runner and Fastify injection.
+- `apps/api/src/db`: PostgreSQL pool, Drizzle connection, domain schema, and development seed.
+- `apps/api/test`: health/configuration unit tests and PostgreSQL-backed endpoint integration tests using Node's test runner and Fastify injection.
 - `apps/web/app`: minimal Next.js App Router page and layout.
 
 pnpm manages workspace dependencies and the lockfile. Turborepo orchestrates development, builds, type checking, and tests. Biome checks source files from one root configuration. The API uses `tsx` for development and `tsc` for production compilation and separate type checking.
@@ -46,14 +48,58 @@ pnpm manages workspace dependencies and the lockfile. Turborepo orchestrates dev
 
 Drizzle uses the `pg` connection pool. Readiness runs `select 1` through Drizzle, returning HTTP 200 on success and HTTP 503 on failure. Connection and query timeouts are two seconds each. Liveness always returns HTTP 200 while the process is serving. Closing the app closes the pool.
 
-The schema in `apps/api/src/db/schema.ts` is intentionally empty. An empty Drizzle journal is included so migration tooling can run without placeholder tables or SQL migrations. To introduce a real domain table in a future feature:
+The schema in `apps/api/src/db/schema.ts` defines venues, events, performers, ordered event-performer associations, users, and tickets. Every event has one venue. Each ticket identifies a seat by section, row, and seat number; a database constraint prevents duplicate seats within an event. Prices are nonnegative integer minor units, and currencies are three uppercase letters. Performer positions are nonnegative and unique within an event. Start timestamps use timezone-aware millisecond precision so database ordering and cursor serialization agree.
 
-1. Define and export the table in `apps/api/src/db/schema.ts` using `drizzle-orm/pg-core`.
+Use tracked migrations for schema changes:
+
+1. Update `apps/api/src/db/schema.ts`.
 2. Run `pnpm db:generate` from the root.
-3. Review the generated SQL and metadata in `apps/api/drizzle/` and include them in the feature commit.
-4. With PostgreSQL running, run `pnpm db:migrate` to apply pending migrations.
+3. Review and include generated SQL and metadata in `apps/api/drizzle/`.
+4. Run `pnpm db:migrate` with PostgreSQL running.
 
-The generation and migration commands load `apps/api/.env` and use `apps/api/drizzle.config.ts`. Do not run migrations automatically on server startup. With the empty schema, generation reports no changes and migration application has no pending SQL to run. Avoid `drizzle-kit push` for the tracked schema workflow.
+These commands load `apps/api/.env` through `apps/api/drizzle.config.ts`. Migrations never run on server startup. Avoid `drizzle-kit push` for the tracked workflow.
+
+### Development seed
+
+After migrations, run `pnpm db:seed`. It loads `apps/api/.env` and inserts one development user (`dev@example.test`), two venues, three performers, fifteen events in January 2027, and sixty available tickets. Several events share a start time to exercise pagination. Fixed identifiers and conflict-safe inserts make the seed repeatable without deleting or overwriting existing records. It runs in one transaction and refuses `NODE_ENV=production`; only run it against your development database. Authentication and reservations are outside this feature.
+
+Example seeded event ID: `00000004-0000-4000-8000-000000000001`.
+
+## Event API
+
+### Event details
+
+`GET /events/{eventId}` returns `{ id, name, description, startsAt, venue, performers, tickets }`:
+
+- `startsAt` is an ISO timestamp in UTC.
+- `venue` contains `id`, `name`, `address`, `city`, and `country`.
+- `performers` contains `{ id, name, position }`, ordered by position ascending.
+- `tickets` contains `{ id, section, row, seatNumber, price, currency, availability }`. Seat labels are strings and prices are integer minor units (for example, `7500` UYU represents UYU 75.00). Availability is currently always `"available"` because reservations do not exist. It is not a transactional booking guarantee.
+
+Unknown UUIDs return `404`; malformed event IDs return `400`.
+
+### Search
+
+```http
+GET /events/search?keyword=aurora&start=2027-01-01T00:00:00Z&end=2027-02-01T00:00:00Z&pageSize=10
+```
+
+All parameters are optional. The response is `{ items, nextCursor }`. Items contain `{ id, name, startsAt, venue }` and exclude individual tickets. Search matches literal substrings of event or performer names case-insensitively, trims surrounding keyword whitespace, and returns each event once. An omitted or blank keyword matches all events.
+
+`start` is inclusive and `end` exclusive; both accept RFC 3339 date-time strings with a timezone. When both are present, `start` must precede `end`. URL-encode timezone plus signs as `%2B`. Invalid dates, repeated or unknown parameters, and invalid page sizes return `400`.
+
+Results sort by `startsAt ASC, id ASC`. Page size defaults to 10 and accepts integers from 1 to 50. Supply the returned opaque `nextCursor` as `cursor` for the next page, keeping keyword and date filters the same. Page size may change between pages. Malformed cursors or cursors with different filters return `400`. `nextCursor` is `null` when no more results exist, including empty results. Cursors contain both ordering values and normalized filters; they are encoded continuation tokens, not authentication credentials. Pagination reads current data and does not provide a snapshot across requests.
+
+### Booking scaffold
+
+```http
+POST /bookings/{eventId}
+Content-Type: application/json
+
+{"ticketIds":["00000005-0000-4000-8000-000000000011"]}
+```
+
+A valid UUID path and an object containing only `ticketIds: string[]` return `501` with `{ "message": "Booking creation is not implemented" }`. Empty arrays and arbitrary string IDs satisfy this shape-only contract. Missing fields, extra fields, non-array values, and non-string entries return `400`; values are not coerced. No event/ticket existence checks, reservations, booking writes, holds, payments, or confirmations occur.
 
 ## Verification
 
@@ -65,7 +111,15 @@ pnpm test
 pnpm build
 ```
 
-These checks do not need a running database. Tests exercise liveness, readiness success/failure/recovery, response privacy, pool cleanup, and configuration. Type checking generates Next.js route types, including on a fresh checkout. `pnpm format` formats files; `pnpm check` checks formatting, lint, and imports together.
+These checks do not need a running database. Unit tests exercise liveness, readiness success/failure/recovery, response privacy, pool cleanup, and configuration. Type checking generates Next.js route types, including on a fresh checkout. `pnpm format` formats files; `pnpm check` checks formatting, lint, and imports together.
+
+Integration tests require an explicitly selected **dedicated, empty test database**. They apply tracked migrations and run the seed twice, then verify endpoint behavior, cursor pagination, date boundaries, validation, seed repeatability, and relational constraints. They never reset or truncate data, so use a fresh test database per run. From the root:
+
+```sh
+TEST_DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:TEST_PORT/ticketing_test pnpm test:integration
+```
+
+Keep this database separate from development and other worktrees. The integration command fails when `TEST_DATABASE_URL` is missing; it never falls back to `DATABASE_URL`.
 
 For a real database smoke test, with `pnpm dev` running:
 
@@ -96,7 +150,6 @@ To **delete all local database data** for the current Compose project and start 
 ```sh
 docker compose down --volumes
 pnpm db:up
-# Once feature migrations exist:
 pnpm db:migrate
 ```
 

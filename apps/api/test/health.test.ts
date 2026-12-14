@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildApp } from "../src/app.js";
-import type { Database } from "../src/db/client.js";
+import { createDatabase, type Database } from "../src/db/client.js";
 
 function database(check: Database["check"] = async () => {}): Database {
-  return { check, close: async () => {} };
+  return {
+    orm: createDatabase("postgresql://unused:unused@127.0.0.1/unused").orm,
+    check,
+    close: async () => {},
+  };
 }
 
 test("liveness does not query an unavailable database", async (t) => {
@@ -56,6 +60,7 @@ test("closing the application releases the database", async () => {
   let closed = false;
   const app = buildApp({
     database: {
+      ...database(),
       check: async () => {},
       close: async () => {
         closed = true;

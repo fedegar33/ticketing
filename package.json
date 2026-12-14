@@ -18,7 +18,9 @@
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:generate": "pnpm --filter @ticketing/api db:generate",
-    "db:migrate": "pnpm --filter @ticketing/api db:migrate"
+    "db:migrate": "pnpm --filter @ticketing/api db:migrate",
+    "db:seed": "pnpm --filter @ticketing/api db:seed",
+    "test:integration": "pnpm --filter @ticketing/api test:integration"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
