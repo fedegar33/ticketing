@@ -25,14 +25,14 @@ pnpm dev
 `pnpm db:up` waits for PostgreSQL's health check. `pnpm dev` starts both host applications through Turborepo:
 
 - Frontend: <http://127.0.0.1:3000>
-- API liveness: <http://127.0.0.1:3001/health/live>
-- API readiness: <http://127.0.0.1:3001/health/ready>
+- API liveness: <http://127.0.0.1:3101/health/live>
+- API readiness: <http://127.0.0.1:3101/health/ready>
 
 The frontend renders a static starter page and does not need an API URL or secrets. The backend loads `apps/api/.env`; Compose loads the root `.env`. Both files are ignored by Git. Example credentials are for local development only. Do not put real credentials in tracked files.
 
 PostgreSQL is bound to loopback port **5434**, with persistent data in a Compose-managed named volume. If changing `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, or `POSTGRES_PORT` in `.env`, update `DATABASE_URL` in `apps/api/.env` as well. URL-encode special characters in credentials. PostgreSQL initialization settings only take effect on an empty volume; use the reset procedure to recreate an existing local database.
 
-The API defaults to `HOST=127.0.0.1` and `PORT=3001`. Environment variables exported in the shell override values loaded from `.env`. Next.js uses port 3000; to override it, run `pnpm --filter @ticketing/web dev --port 3100`. Another worktree must use distinct app/database ports and a distinct Compose project name (set `COMPOSE_PROJECT_NAME` in its root `.env`). Resources are not isolated automatically.
+The API defaults to `HOST=127.0.0.1` and `PORT=3101`. Environment variables exported in the shell override values loaded from `.env`. Next.js uses port 3000; to override it, run `pnpm --filter @ticketing/web dev --port 3100`. Another worktree must use distinct app/database ports and a distinct Compose project name (set `COMPOSE_PROJECT_NAME` in its root `.env`). Resources are not isolated automatically.
 
 ## Workspace layout
 
@@ -101,6 +101,58 @@ Content-Type: application/json
 
 A valid UUID path and an object containing only `ticketIds: string[]` return `501` with `{ "message": "Booking creation is not implemented" }`. Empty arrays and arbitrary string IDs satisfy this shape-only contract. Missing fields, extra fields, non-array values, and non-string entries return `400`; values are not coerced. No event/ticket existence checks, reservations, booking writes, holds, payments, or confirmations occur.
 
+## API logging
+
+The production API writes newline-delimited JSON to stdout using the existing
+Fastify/Pino logging foundation. Each request receives a new server-generated
+UUID, returned in the `x-request-id` response header and included as `reqId` in
+its request logs. Incoming request IDs are ignored. Tests disable logging unless
+an explicit logger is supplied.
+
+Completed requests emit one `request.completed` record with:
+
+| Field           | Meaning                                                                       |
+| --------------- | ----------------------------------------------------------------------------- |
+| `reqId`         | Request identifier matching the response header                               |
+| `method`        | HTTP method                                                                   |
+| `route`         | Route template, such as `/events/:eventId`; `unmatched` for unknown routes    |
+| `statusCode`    | Final HTTP response status                                                    |
+| `durationMs`    | Total request duration in milliseconds                                        |
+| `event`         | Stable event name for filtering                                               |
+| `level`, `time` | Pino severity (30 info, 40 warn, 50 error) and Unix timestamp in milliseconds |
+
+Successful liveness and readiness checks emit no routine request logs. Failed
+readiness checks emit `database.readiness_failed` at warn level and a completion
+record with status 503. Other completion records use info, or warn for 5xx.
+Validation failures and not-found responses remain visible as 400/404 completion
+records without exception logs. Unexpected exceptions emit one `request.failed`
+error record in addition to their completion record. A returned 501 booking
+scaffold response is not an unexpected exception.
+
+Exceptions are serialized as `err.type`, `err.stack` (stack frames), and a nested
+`err.cause` chain. Exception messages and arbitrary properties are deliberately
+omitted: database/SQL errors can embed credentials, statements, and parameter
+values in those fields. Logs omit raw URLs, query values, headers, cookies,
+authorization, and request bodies by default. Application log messages should
+remain static; do not interpolate user data or credentials into them.
+
+Startup/shutdown use `server.started`, `server.stopping`, `server.stopped`,
+`server.startup_failed`, and `server.shutdown_failed`. Background PostgreSQL pool
+errors emit `database.pool_failed` even without an active request; these records
+have no `reqId`.
+
+To investigate a request, copy its response `x-request-id` and filter captured
+JSON logs for the same `reqId`. Inspect the completion route/status/duration,
+then any `request.failed` or `database.readiness_failed` record with that ID.
+For example, if stdout was captured to `api.log`:
+
+```sh
+rg '"reqId":"REPLACE_WITH_RESPONSE_REQUEST_ID"' api.log
+```
+
+Request/response bodies and HTTP status behavior remain unchanged. Aggregated
+metrics, distributed tracing, dashboards, and SQL logging are outside this iteration.
+
 ## Verification
 
 ```sh
@@ -111,7 +163,7 @@ pnpm test
 pnpm build
 ```
 
-These checks do not need a running database. Unit tests exercise liveness, readiness success/failure/recovery, response privacy, pool cleanup, and configuration. Type checking generates Next.js route types, including on a fresh checkout. `pnpm format` formats files; `pnpm check` checks formatting, lint, and imports together.
+These checks do not need a running database. Unit tests exercise liveness, readiness success/failure/recovery, response privacy, pool cleanup, configuration, request logging/correlation, sensitive-data exclusion, and server lifecycle logging. Type checking generates Next.js route types, including on a fresh checkout. `pnpm format` formats files; `pnpm check` checks formatting, lint, and imports together.
 
 Integration tests require an explicitly selected **dedicated, empty test database**. They apply tracked migrations and run the seed twice, then verify endpoint behavior, cursor pagination, date boundaries, validation, seed repeatability, and relational constraints. They never reset or truncate data, so use a fresh test database per run. From the root:
 
@@ -125,14 +177,14 @@ For a real database smoke test, with `pnpm dev` running:
 
 ```sh
 curl --fail http://127.0.0.1:3000
-curl --fail http://127.0.0.1:3001/health/live
-curl --fail http://127.0.0.1:3001/health/ready
+curl --fail http://127.0.0.1:3101/health/live
+curl --fail http://127.0.0.1:3101/health/ready
 # Stop only this project's database; readiness must return 503, liveness 200.
 docker compose stop postgres
-curl -i http://127.0.0.1:3001/health/ready
-curl --fail http://127.0.0.1:3001/health/live
+curl -i http://127.0.0.1:3101/health/ready
+curl --fail http://127.0.0.1:3101/health/live
 pnpm db:up
-curl --fail http://127.0.0.1:3001/health/ready
+curl --fail http://127.0.0.1:3101/health/ready
 ```
 
 After building, production processes can be run separately on the host with `pnpm --filter @ticketing/api start` and `pnpm --filter @ticketing/web start`.

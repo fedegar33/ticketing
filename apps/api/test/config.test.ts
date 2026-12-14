@@ -16,14 +16,14 @@ test("configuration defaults to local host and port", () => {
   assert.deepEqual(readConfig({ DATABASE_URL }), {
     databaseUrl: DATABASE_URL,
     host: "127.0.0.1",
-    port: 3001,
+    port: 3101,
   });
 });
 
 test("configuration accepts overrides and rejects invalid ports", () => {
   assert.equal(
-    readConfig({ DATABASE_URL, PORT: "3101", HOST: "0.0.0.0" }).port,
-    3101,
+    readConfig({ DATABASE_URL, PORT: "3201", HOST: "0.0.0.0" }).port,
+    3201,
   );
   for (const PORT of ["", "0", "65536", "1.5", "invalid"]) {
     assert.throws(() => readConfig({ DATABASE_URL, PORT }), /PORT must be/);

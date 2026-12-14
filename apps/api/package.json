@@ -14,9 +14,10 @@
     "test:integration": "node --import tsx --test test/integration/*.test.ts"
   },
   "dependencies": {
-    "fastify": "5.12.8",
     "drizzle-orm": "0.45.4",
-    "pg": "8.23.1"
+    "fastify": "5.12.8",
+    "pg": "8.23.1",
+    "pino": "10.4.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
